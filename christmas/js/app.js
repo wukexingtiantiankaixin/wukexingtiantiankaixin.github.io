@@ -20,6 +20,18 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.86;
 
 const scene = new THREE.Scene();
+
+// 给礼物盒、装饰球用的环境光与定向光（粒子本身是自发光的，不受影响）
+scene.add(new THREE.AmbientLight(0x9fb8ff, 0.75));
+const keyLight = new THREE.DirectionalLight(0xfff0d8, 1.6);
+keyLight.position.set(-4, 6, 8);
+scene.add(keyLight);
+const rimLight = new THREE.DirectionalLight(0x66a8ff, 0.9);
+rimLight.position.set(6, 3, -6);
+scene.add(rimLight);
+const warmLight = new THREE.PointLight(0xffb066, 24, 18, 2);
+warmLight.position.set(0, -1.5, 4);
+scene.add(warmLight);
 const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 100);
 camera.position.set(0, 1.1, 13.4);
 camera.lookAt(0, 0.2, 0);
@@ -172,7 +184,9 @@ function makeGlowTexture(size = 256, inner = 'rgba(255,236,190,1)', outer = 'rgb
   const ctx = c.getContext('2d');
   const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
   g.addColorStop(0, inner);
-  g.addColorStop(0.28, 'rgba(255,214,140,0.72)');
+  g.addColorStop(0.16, 'rgba(255,214,150,0.5)');
+  g.addColorStop(0.36, 'rgba(255,196,120,0.2)');
+  g.addColorStop(0.62, 'rgba(255,180,100,0.06)');
   g.addColorStop(1, outer);
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, size, size);
@@ -230,11 +244,11 @@ starSprite.scale.set(1.05, 1.05, 1);
 treeGroup.add(starSprite);
 
 const groundGlow = new THREE.Mesh(
-  new THREE.PlaneGeometry(8.5, 8.5),
+  new THREE.PlaneGeometry(14, 14),
   new THREE.MeshBasicMaterial({
-    map: makeGlowTexture(256, 'rgba(120,200,255,0.34)', 'rgba(20,60,120,0)'),
+    map: makeGlowTexture(256, 'rgba(150,215,255,0.18)', 'rgba(20,60,120,0)'),
     transparent: true,
-    opacity: 0.3,
+    opacity: 0.09,
     depthWrite: false,
     blending: THREE.AdditiveBlending
   })
@@ -242,6 +256,162 @@ const groundGlow = new THREE.Mesh(
 groundGlow.rotation.x = -Math.PI / 2;
 groundGlow.position.y = -TREE_HEIGHT / 2 - 0.55;
 treeGroup.add(groundGlow);
+
+/* ------------------------------ 背景：光晕与剪影 ----------------------------- */
+
+const halo = new THREE.Mesh(
+  new THREE.PlaneGeometry(26, 26),
+  new THREE.MeshBasicMaterial({
+    map: makeGlowTexture(256, 'rgba(255,200,130,0.26)', 'rgba(80,40,10,0)'),
+    transparent: true,
+    opacity: 0.14,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending
+  })
+);
+halo.position.set(0, 0.5, -4.2);
+scene.add(halo);
+
+const haloInner = new THREE.Mesh(
+  new THREE.PlaneGeometry(15, 15),
+  new THREE.MeshBasicMaterial({
+    map: makeGlowTexture(256, 'rgba(180,230,255,0.16)', 'rgba(20,60,120,0)'),
+    transparent: true,
+    opacity: 0.12,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending
+  })
+);
+haloInner.position.set(0, 0.2, -3.4);
+scene.add(haloInner);
+
+// 远处的冷杉剪影，给画面一点纵深
+const silhouetteMat = new THREE.MeshBasicMaterial({ color: 0x070c18, transparent: true, opacity: 0.92 });
+const silhouettes = new THREE.Group();
+const silData = [
+  [-10.5, 3.0, -12.5], [-8.2, 2.1, -11.6], [9.4, 2.7, -12.8], [11.2, 1.9, -11.9],
+  [-4.2, 1.5, -14], [5.2, 1.3, -14.5]
+];
+for (const [x, h, z] of silData) {
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(h * 0.42, h * 2.1, 7), silhouetteMat);
+  cone.position.set(x, -TREE_HEIGHT / 2 + h, z);
+  silhouettes.add(cone);
+}
+scene.add(silhouettes);
+
+/* ------------------------------- 树上装饰球 -------------------------------- */
+
+const ornamentTexture = makeGlowTexture(128, 'rgba(255,255,255,1)', 'rgba(255,180,120,0)');
+const ornamentColors = [0xffd88a, 0xff6b6b, 0x9fe3ff, 0xfff3d0, 0xff9d5c];
+const ornamentGroup = new THREE.Group();
+
+for (let i = 0; i < 52; i += 1) {
+  const t = 0.06 + Math.random() * 0.86;
+  const coneR = TREE_RADIUS * (1 - t * 0.97) * (0.88 + Math.random() * 0.12);
+  const a = Math.random() * Math.PI * 2;
+  const sprite = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: ornamentTexture,
+      color: ornamentColors[i % ornamentColors.length],
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending
+    })
+  );
+  sprite.position.set(
+    Math.cos(a) * coneR,
+    -TREE_HEIGHT / 2 + t * TREE_HEIGHT,
+    Math.sin(a) * coneR
+  );
+  const sc = 0.14 + Math.random() * 0.15;
+  sprite.scale.set(sc, sc, 1);
+  ornamentGroup.add(sprite);
+}
+treeGroup.add(ornamentGroup);
+
+/* --------------------------------- 礼物盒 ---------------------------------- */
+
+function createGift(size, bodyColor, ribbonColor) {
+  const gift = new THREE.Group();
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color: bodyColor,
+    roughness: 0.4,
+    metalness: 0.22,
+    emissive: new THREE.Color(bodyColor).multiplyScalar(0.16)
+  });
+  const ribbonMat = new THREE.MeshStandardMaterial({
+    color: ribbonColor,
+    roughness: 0.25,
+    metalness: 0.7,
+    emissive: new THREE.Color(ribbonColor).multiplyScalar(0.5)
+  });
+
+  const bodyH = size * 0.72;
+
+  const body = new THREE.Mesh(new THREE.BoxGeometry(size, bodyH, size), bodyMat);
+  body.position.y = bodyH / 2;
+  gift.add(body);
+
+  const ribA = new THREE.Mesh(new THREE.BoxGeometry(size * 0.13, bodyH * 1.005, size * 1.008), ribbonMat);
+  ribA.position.y = bodyH / 2;
+  gift.add(ribA);
+
+  const ribB = new THREE.Mesh(new THREE.BoxGeometry(size * 1.008, bodyH * 1.005, size * 0.13), ribbonMat);
+  ribB.position.y = bodyH / 2;
+  gift.add(ribB);
+
+  const lidPivot = new THREE.Group();
+  lidPivot.position.set(0, bodyH, -size * 0.5);
+
+  const lid = new THREE.Mesh(new THREE.BoxGeometry(size * 1.1, size * 0.13, size * 1.1), bodyMat);
+  lid.position.set(0, size * 0.065, size * 0.5);
+  lidPivot.add(lid);
+
+  const lidRibbon = new THREE.Mesh(new THREE.BoxGeometry(size * 0.13, size * 0.14, size * 1.102), ribbonMat);
+  lidRibbon.position.set(0, size * 0.07, size * 0.5);
+  lidPivot.add(lidRibbon);
+
+  const bow = new THREE.Mesh(new THREE.TorusGeometry(size * 0.15, size * 0.045, 8, 22), ribbonMat);
+  bow.rotation.x = Math.PI / 2;
+  bow.position.set(0, size * 0.15, size * 0.5);
+  lidPivot.add(bow);
+
+  gift.add(lidPivot);
+  gift.userData.lid = lidPivot;
+  gift.userData.height = bodyH;
+  return gift;
+}
+
+// 树下的礼物堆
+const giftPile = new THREE.Group();
+const pileData = [
+  [-0.95, 1.0, 0.75, 0xc9382f, 0xffd27a],
+  [0.35, 0.82, 1.15, 0x1f6b4a, 0xffe3a8],
+  [1.05, 0.7, 0.55, 0xb98a3c, 0xfff0cc],
+  [-0.1, 0.62, 1.55, 0x8d2f5c, 0xffd9a0]
+];
+for (const [x, size, z, body, ribbon] of pileData) {
+  const g = createGift(size, body, ribbon);
+  g.position.set(x, 0.32, z);
+  g.rotation.y = (Math.random() - 0.5) * 0.8;
+  giftPile.add(g);
+}
+scene.add(giftPile);
+
+// 主角礼物：照片从这里弹出
+const heroGift = createGift(0.92, 0xb3261f, 0xffd98a);
+scene.add(heroGift);
+
+const giftSpark = new THREE.Sprite(
+  new THREE.SpriteMaterial({
+    map: makeGlowTexture(256, 'rgba(255,238,200,0.95)', 'rgba(255,170,60,0)'),
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending
+  })
+);
+giftSpark.scale.set(1.6, 1.6, 1);
+scene.add(giftSpark);
 
 /* ------------------------------------ 雪 ------------------------------------ */
 
@@ -360,7 +530,6 @@ function applyPhoto(tex) {
   const w = img.width || 4;
   const h = img.height || 3;
   photoState.aspect = w / h;
-  photoState.width = photoState.aspect >= 1 ? 3.95 : 3.15;
 
   const height = photoState.width / photoState.aspect;
   photoUniforms.uViewAspect.value = photoState.width / height;
@@ -472,6 +641,59 @@ const params = new URLSearchParams(location.search);
 const DEMO = params.has('demo');
 const FORCE_P = params.has('p') ? clamp01(parseFloat(params.get('p')) || 0) : null;
 
+/* ------------------------------- 横屏/竖屏布局 ------------------------------ */
+
+const layout = {
+  landscape: false,
+  treeX: 0,
+  photoX: 0,
+  photoY: 1.05,
+  giftX: 0,
+  giftY: -2.7,
+  giftScale: 1,
+  width: 3.95
+};
+
+function updateLayout() {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const aspect = w / h;
+  const isLandscape = aspect > 1.02;
+
+  layout.landscape = isLandscape;
+
+  if (isLandscape) {
+    const spread = Math.min(3.15, aspect * 1.6);
+    layout.treeX = spread;
+    layout.photoX = -Math.min(3.0, aspect * 1.45);
+    layout.photoY = 0.75;
+    layout.giftX = layout.photoX;
+    layout.giftY = -2.3;
+    layout.giftScale = 1;
+    layout.width = Math.min(4.6, 2.9 + aspect * 0.65);
+  } else {
+    layout.treeX = 0;
+    layout.photoX = 0;
+    layout.photoY = 1.0;
+    layout.giftX = 0;
+    layout.giftY = -2.3;
+    layout.giftScale = 0.7;
+    layout.width = Math.min(2.9, aspect * 4.6);
+  }
+
+  photoState.width = layout.width;
+
+  heroGift.scale.setScalar(layout.giftScale);
+  heroGift.position.set(layout.giftX, layout.giftY, 3.2);
+  giftPile.position.set(layout.treeX - 0.45, -3.55, 0.5);
+  giftPile.scale.setScalar(0.85);
+  halo.position.x = layout.treeX;
+  haloInner.position.x = layout.treeX;
+  warmLight.position.set(layout.treeX, -1.5, 4);
+}
+
+updateLayout();
+
 function onResize() {
   const w = window.innerWidth;
   const h = window.innerHeight;
@@ -481,6 +703,7 @@ function onResize() {
   composer.setSize(w, h);
   bloom.setSize(w, h);
   treeMaterial.uniforms.uPixelRatio.value = Math.min(window.devicePixelRatio || 1, 2);
+  updateLayout();
 }
 window.addEventListener('resize', onResize);
 
@@ -517,14 +740,28 @@ function animate() {
   progress = FORCE_P === null ? clamp01(progress) : FORCE_P;
 
   const eased = easeOutCubic(progress);
+  const p = eased;
 
   // 树：张开手掌时旋转变慢
   const spin = THREE.MathUtils.lerp(0.42, 0.055, eased);
   treeGroup.rotation.y += dt * spin;
+  treeGroup.position.x = layout.treeX;
 
   // 树整体呼吸
   const breathe = 1 + Math.sin(time * 0.8) * 0.006;
   treeGroup.scale.setScalar(breathe);
+
+  // 礼物开盖
+  const lid = heroGift.userData.lid;
+  const lidOpen = easeOutCubic(Math.min(1, p * 1.35));
+  lid.rotation.x = -lidOpen * 2.15;
+
+  // 盒口的光
+  const boxTopY = layout.giftY + heroGift.userData.height * layout.giftScale + 0.15;
+  giftSpark.position.set(layout.giftX, boxTopY + p * 0.2, 3.2);
+  const sparkScale = 1.15 + p * 1.5;
+  giftSpark.scale.set(sparkScale, sparkScale, 1);
+  giftSpark.material.opacity = (0.55 + 0.45 * Math.sin(time * 3.2)) * (1 - p * 0.72) + 0.12;
 
   treeMaterial.uniforms.uTime.value = time;
   treeMaterial.uniforms.uDim.value = THREE.MathUtils.lerp(1, 0.34, eased);
@@ -532,25 +769,32 @@ function animate() {
   starSprite.material.opacity = 0.82 + 0.14 * Math.sin(time * 1.6);
   starSprite.scale.setScalar(1.05 + Math.sin(time * 1.2) * 0.045);
 
-  // 照片：从中心展开并放大
-  const p = eased;
-  const scaleFactor = THREE.MathUtils.lerp(0.42, 1, easeOutCubic(Math.min(1, p * 1.06)));
+  // 照片：从礼物盒里弹出来，再收回去
+  const pop = easeOutCubic(Math.min(1, p * 1.08));
+  const scaleFactor = THREE.MathUtils.lerp(0.10, 1, pop);
   const width = photoState.width * scaleFactor;
   const height = width / photoState.aspect;
 
+  const startX = layout.giftX;
+  const startY = layout.giftY + heroGift.userData.height * layout.giftScale + 0.1;
+  const targetY = layout.photoY;
+
   photoMesh.scale.set(width, height, 1);
-  photoMesh.position.y = THREE.MathUtils.lerp(0.35, 1.08, p);
-  photoMesh.rotation.z = THREE.MathUtils.lerp(-0.05, 0, p);
+  photoMesh.position.x = THREE.MathUtils.lerp(startX, layout.photoX, pop);
+  photoMesh.position.y = THREE.MathUtils.lerp(startY, targetY, pop) + Math.sin(pop * Math.PI) * 0.55;
+  photoMesh.position.z = THREE.MathUtils.lerp(3.25, 3.12, pop);
+  photoMesh.rotation.z = THREE.MathUtils.lerp(-0.16, 0, pop);
+  photoMesh.rotation.x = THREE.MathUtils.lerp(0.22, 0, pop);
 
   photoUniforms.uProgress.value = clamp01(p * 1.08);
   photoUniforms.uOpacity.value = smoothstep(0.02, 0.35, p);
   photoUniforms.uTime.value = time;
 
   // 相机轻微推近
-  camera.position.z = THREE.MathUtils.lerp(13.4, 12.4, eased);
+  camera.position.z = THREE.MathUtils.lerp(13.4, 12.95, eased);
   camera.position.x = Math.sin(time * 0.28) * 0.16;
   camera.position.y = 1.1 + Math.sin(time * 0.36) * 0.06;
-  camera.lookAt(0, THREE.MathUtils.lerp(0.2, 0.72, eased), 0);
+  camera.lookAt(layout.landscape ? 0.2 : 0, THREE.MathUtils.lerp(0.2, 0.72, eased), 0);
 
   // 雪
   const snowPos = snowGeometry.attributes.position;
@@ -567,5 +811,12 @@ function animate() {
 }
 
 animate();
+
+
+
+
+
+
+
 
 
