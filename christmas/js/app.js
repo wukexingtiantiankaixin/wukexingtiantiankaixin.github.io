@@ -33,7 +33,7 @@ const warmLight = new THREE.PointLight(0xffb066, 24, 18, 2);
 warmLight.position.set(0, -1.5, 4);
 scene.add(warmLight);
 const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 100);
-camera.position.set(0, 1.1, 13.4);
+camera.position.set(0, 1.1, 14.3);
 camera.lookAt(0, 0.2, 0);
 
 const composer = new EffectComposer(renderer);
@@ -50,6 +50,7 @@ composer.addPass(new OutputPass());
 /* ---------------------------------- 圣诞树粒子 -------------------------------- */
 
 const TREE_HEIGHT = 6.4;
+const TREE_SCALE = 0.8;
 const TREE_RADIUS = 2.62;
 const PARTICLE_COUNT = 18000;
 const TURNS = 9;
@@ -476,25 +477,25 @@ giftSpots.forEach(([t, a], i) => {
   orbitingGifts.push(g);
 });
 
-// 主角礼物：靠树的下部、朝向镜头的那一个，开盖时照片从这里出来
-const HERO_ANGLE = 0.85;
-const heroGift = orbitingGifts[0];
-heroGift.position.set(
-  Math.cos(HERO_ANGLE) * heroGift.userData.spotRadius,
-  -TREE_HEIGHT / 2 + 1.15,
-  Math.sin(HERO_ANGLE) * heroGift.userData.spotRadius
-);
+// 三个「会开盖」的礼物：各自对应一张照片，位置分布在不同高度与朝向
+const photoGifts = orbitingGifts.slice(0, 3);
 
-const giftSpark = new THREE.Sprite(
-  new THREE.SpriteMaterial({
-    map: makeGlowTexture(256, 'rgba(255,238,200,0.95)', 'rgba(255,170,60,0)'),
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending
-  })
-);
-giftSpark.scale.set(1.6, 1.6, 1);
-scene.add(giftSpark);
+const giftSparks = [];
+for (let i = 0; i < photoGifts.length; i += 1) {
+  const spark = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: makeGlowTexture(256, 'rgba(255,238,200,0.95)', 'rgba(255,170,60,0)'),
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending
+    })
+  );
+  spark.scale.set(1.2, 1.2, 1);
+  scene.add(spark);
+  giftSparks.push(spark);
+}
+
+const giftWorld = photoGifts.map(() => new THREE.Vector3());
 
 /* ----------------------------------- 篝火 ----------------------------------- */
 
@@ -522,26 +523,51 @@ for (let i = 0; i < 4; i += 1) {
 }
 
 // 火焰：几层加色 sprite 叠出跳动的火苗
+function makeFlameTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  const grad = ctx.createLinearGradient(0, 256, 0, 0);
+  grad.addColorStop(0, 'rgba(255,230,170,0.95)');
+  grad.addColorStop(0.35, 'rgba(255,170,70,0.85)');
+  grad.addColorStop(0.7, 'rgba(255,120,40,0.45)');
+  grad.addColorStop(1, 'rgba(255,90,20,0)');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.moveTo(64, 8);
+  ctx.bezierCurveTo(96, 92, 118, 150, 94, 206);
+  ctx.bezierCurveTo(82, 240, 46, 240, 34, 206);
+  ctx.bezierCurveTo(10, 150, 32, 92, 64, 8);
+  ctx.fill();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+const flameTexture = makeFlameTexture();
+
 const flames = [];
 const flameSpecs = [
-  [0.9, 0.55, 'rgba(255,150,60,0.85)', 0.0],
-  [0.62, 0.42, 'rgba(255,205,120,0.9)', 0.12],
-  [0.34, 0.26, 'rgba(255,245,210,0.95)', -0.08]
+  [0.62, 1.15, 0xffa04a, 0.0],
+  [0.44, 0.86, 0xffd08a, 0.04],
+  [0.26, 0.55, 0xfff2d0, -0.02]
 ];
 for (const [w, h, color, offset] of flameSpecs) {
   const flame = new THREE.Sprite(
     new THREE.SpriteMaterial({
-      map: makeGlowTexture(128, color, 'rgba(255,90,20,0)'),
+      map: flameTexture,
+      color: new THREE.Color(color),
       transparent: true,
       depthWrite: false,
       blending: THREE.AdditiveBlending
     })
   );
-  flame.scale.set(w, h * 2.0, 1);
-  flame.position.y = 0.26 + offset;
+  flame.scale.set(w, h, 1);
+  flame.position.y = 0.36 + offset;
   flame.userData.baseY = flame.position.y;
   flame.userData.baseW = w;
-  flame.userData.baseH = h * 2.0;
+  flame.userData.baseH = h;
   campfire.add(flame);
   flames.push(flame);
 }
@@ -609,72 +635,80 @@ scene.add(snow);
 
 /* ------------------------------------ 照片 ----------------------------------- */
 
-const photoUniforms = {
-  uTex: { value: null },
-  uProgress: { value: 0 },
-  uOpacity: { value: 0 },
-  uViewAspect: { value: 4 / 3 },
-  uTime: { value: 0 }
-};
+// 三个礼盒各管一张照片：张开手掌时依次开盖，照片从各自盒口弹出来
+const CARD_COUNT = 3;
 
-const photoMaterial = new THREE.ShaderMaterial({
-  uniforms: photoUniforms,
-  vertexShader: /* glsl */ `
-    varying vec2 vUv;
-    void main() {
-      vUv = uv;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }
-  `,
-  fragmentShader: /* glsl */ `
-    varying vec2 vUv;
+const PHOTO_VERT = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
 
-    uniform sampler2D uTex;
-    uniform float uProgress;
-    uniform float uOpacity;
-    uniform float uViewAspect;
-    uniform float uTime;
+const PHOTO_FRAG = /* glsl */ `
+  varying vec2 vUv;
 
-    void main() {
-      vec3 base = texture2D(uTex, vUv).rgb;
+  uniform sampler2D uTex;
+  uniform float uProgress;
+  uniform float uOpacity;
+  uniform float uViewAspect;
+  uniform float uTime;
 
-      vec2 p = (vUv - 0.5) * vec2(uViewAspect, 1.0);
-      float d = length(p);
-      float maxR = 0.5 * length(vec2(uViewAspect, 1.0));
+  void main() {
+    vec3 base = texture2D(uTex, vUv).rgb;
 
-      // 圆角矩形
-      float radius = 0.055;
-      vec2 halfSize = vec2(uViewAspect * 0.5, 0.5);
-      vec2 q = abs(p) - (halfSize - vec2(radius));
-      float sd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+    vec2 p = (vUv - 0.5) * vec2(uViewAspect, 1.0);
+    float d = length(p);
+    float maxR = 0.5 * length(vec2(uViewAspect, 1.0));
 
-      float shape = smoothstep(0.010, -0.010, sd);
-      float alpha = shape * uOpacity;
+    // 圆角矩形
+    float radius = 0.055;
+    vec2 halfSize = vec2(uViewAspect * 0.5, 0.5);
+    vec2 q = abs(p) - (halfSize - vec2(radius));
+    float sd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
 
-      float border = smoothstep(0.010, 0.0, abs(sd)) * 0.42;
-      float outerGlow = smoothstep(0.075, 0.0, abs(sd)) * 0.10;
-      float shimmer = 0.85 + 0.15 * sin(uTime * 3.0 + d * 10.0);
+    float shape = smoothstep(0.010, -0.010, sd);
+    float alpha = shape * uOpacity;
 
-      vec3 col = base * (0.95 + 0.14 * border);
-      col *= 1.0 - 0.18 * smoothstep(0.45, 1.05, d / maxR);
-      col += (border + outerGlow) * vec3(1.0, 0.74, 0.42) * shimmer;
+    float border = smoothstep(0.010, 0.0, abs(sd)) * 0.42;
+    float outerGlow = smoothstep(0.075, 0.0, abs(sd)) * 0.10;
+    float shimmer = 0.85 + 0.15 * sin(uTime * 3.0 + d * 10.0);
 
-      gl_FragColor = vec4(col, alpha);
-    }
-  `,
-  transparent: true,
-  depthWrite: false,
-  side: THREE.DoubleSide
-});
+    vec3 col = base * (0.95 + 0.14 * border);
+    col *= 1.0 - 0.18 * smoothstep(0.45, 1.05, d / maxR);
+    col += (border + outerGlow) * vec3(1.0, 0.74, 0.42) * shimmer;
 
-const photoMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), photoMaterial);
-photoMesh.position.set(0, 1.05, 3.15);
-photoMesh.renderOrder = 10;
-scene.add(photoMesh);
+    gl_FragColor = vec4(col, alpha);
+  }
+`;
 
-const photoState = { aspect: 4 / 3, width: 3.95 };
+const cards = [];
 
-// 支持多张照片：assets/photo1.jpg、photo2.jpg… 有几张读几张，都没有就回落占位图
+for (let i = 0; i < CARD_COUNT; i += 1) {
+  const uniforms = {
+    uTex: { value: null },
+    uProgress: { value: 0 },
+    uOpacity: { value: 0 },
+    uViewAspect: { value: 4 / 3 },
+    uTime: { value: 0 }
+  };
+  const material = new THREE.ShaderMaterial({
+    uniforms,
+    vertexShader: PHOTO_VERT,
+    fragmentShader: PHOTO_FRAG,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide
+  });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material);
+  mesh.renderOrder = 10;
+  mesh.visible = false;
+  scene.add(mesh);
+  cards.push({ mesh, uniforms, aspect: 4 / 3 });
+}
+
+// 支持多张照片：assets/photo1.jpg、photo2.jpg、photo3.jpg 有几张读几张，都没有就回落占位图
 const PHOTO_SOURCES = [
   './assets/photo1.jpg',
   './assets/photo2.jpg',
@@ -682,7 +716,7 @@ const PHOTO_SOURCES = [
   './assets/photo.jpg'
 ];
 const photos = [];
-let photoIndex = 0;
+let photoOffset = 0;
 let photoPulse = 0;
 
 const loader = new THREE.TextureLoader();
@@ -695,25 +729,39 @@ function registerPhoto(tex) {
   photos.push({ tex, aspect: (img.width || 4) / (img.height || 3) });
 }
 
-function refreshPhotoAspect() {
-  const entry = photos[photoIndex];
-  const aspect = entry ? entry.aspect : 4 / 3;
-  photoState.aspect = aspect;
-  const height = photoState.width / aspect;
-  photoUniforms.uViewAspect.value = photoState.width / height;
+// 有几张照片就开几个礼物盒（1 张时只开一个）
+function activeCardCount() {
+  if (!photos.length) return 0;
+  return photos.length >= 2 ? Math.min(CARD_COUNT, photos.length) : 1;
 }
 
-function showPhoto(i, pulse = false) {
-  if (!photos.length) return;
-  photoIndex = ((i % photos.length) + photos.length) % photos.length;
-  photoUniforms.uTex.value = photos[photoIndex].tex;
-  refreshPhotoAspect();
-  if (pulse) photoPulse = 1;
+function updateCardAspect(card) {
+  const h = layout.cardWidth / card.aspect;
+  card.uniforms.uViewAspect.value = layout.cardWidth / h;
+}
+
+function refreshCardWidths() {
+  for (const card of cards) updateCardAspect(card);
+}
+
+function assignPhotos() {
+  const n = photos.length;
+  const active = activeCardCount();
+  for (let i = 0; i < CARD_COUNT; i += 1) {
+    const card = cards[i];
+    const on = n > 0 && i < active;
+    card.mesh.visible = on;
+    if (!on) continue;
+    const entry = photos[(i + photoOffset) % n];
+    card.uniforms.uTex.value = entry.tex;
+    card.aspect = entry.aspect;
+    updateCardAspect(card);
+  }
   renderDots();
 }
 
 const dotsBar = document.createElement('div');
-dotsBar.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:24px;display:none;gap:7px;z-index:6;pointer-events:auto;';
+dotsBar.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);top:22px;display:none;gap:7px;z-index:6;pointer-events:auto;';
 document.body.appendChild(dotsBar);
 
 function renderDots() {
@@ -725,11 +773,15 @@ function renderDots() {
   dotsBar.style.display = 'flex';
   photos.forEach((_, i) => {
     const d = document.createElement('button');
-    const active = i === photoIndex;
+    const active = i === photoOffset;
     d.style.cssText =
       'border:0;padding:0;cursor:pointer;border-radius:4px;height:7px;transition:all .28s ease;' +
       `width:${active ? 22 : 7}px;background:${active ? 'rgba(255,214,150,.95)' : 'rgba(255,255,255,.26)'};`;
-    d.addEventListener('click', () => showPhoto(i, true));
+    d.addEventListener('click', () => {
+      photoOffset = i;
+      assignPhotos();
+      photoPulse = 1;
+    });
     dotsBar.appendChild(d);
   });
 }
@@ -739,10 +791,10 @@ function loadPhotoAt(i) {
     if (!photos.length) {
       loader.load('./assets/photo-placeholder.svg', (tex) => {
         registerPhoto(tex);
-        showPhoto(0);
+        assignPhotos();
       });
     } else {
-      showPhoto(0);
+      assignPhotos();
     }
     return;
   }
@@ -766,7 +818,9 @@ function switchPhoto(dir) {
   const now = performance.now();
   if (now - lastSwitchAt < 520) return;
   lastSwitchAt = now;
-  showPhoto(photoIndex + dir, true);
+  photoOffset = (photoOffset + dir + photos.length) % photos.length;
+  assignPhotos();
+  photoPulse = 1;
 }
 
 /* -------------------------------- 手部识别 ---------------------------------- */
@@ -911,10 +965,14 @@ const layout = {
   treeX: 0,
   photoX: 0,
   photoY: 1.05,
-  giftX: 0,
-  giftY: -2.7,
-  giftScale: 1,
-  width: 3.95
+  width: 3.95,
+  cardWidth: 2.4,
+  // 三张照片各自落位：x / y / 倾斜
+  slots: [
+    { x: -2.5, y: 1.15, rz: -0.07, rx: 0.04 },
+    { x: -1.05, y: 0.15, rz: 0.05, rx: 0.02 },
+    { x: -2.15, y: -1.05, rz: -0.03, rx: 0.05 }
+  ]
 };
 
 function updateLayout() {
@@ -926,24 +984,34 @@ function updateLayout() {
   layout.landscape = isLandscape;
 
   if (isLandscape) {
-    const spread = Math.min(3.15, aspect * 1.6);
-    layout.treeX = spread;
+    layout.treeX = Math.min(3.15, aspect * 1.6);
     layout.photoX = -Math.min(3.0, aspect * 1.45);
     layout.photoY = 0.75;
     layout.width = Math.min(4.6, 2.9 + aspect * 0.65);
-    campfire.position.set(layout.treeX - 2.45, -2.95, 2.2);
-    campfire.scale.setScalar(1.18);
+    layout.cardWidth = Math.min(2.0, 1.1 + aspect * 0.5);
+    layout.slots = [
+      { x: layout.photoX - 0.35, y: 1.55, rz: -0.075, rx: 0.05 },
+      { x: layout.photoX + 1.85, y: 0.42, rz: 0.055, rx: 0.02 },
+      { x: layout.photoX + 0.55, y: -1.25, rz: -0.035, rx: 0.06 }
+    ];
+    campfire.position.set(layout.treeX - 2.65, -2.95, 2.2);
+    campfire.scale.setScalar(1.5);
   } else {
     layout.treeX = 0;
     layout.photoX = 0;
     layout.photoY = 1.0;
     layout.width = Math.min(2.9, aspect * 4.6);
-    campfire.position.set(1.5, -2.9, 2.0);
-    campfire.scale.setScalar(0.86);
+    layout.cardWidth = Math.min(2.35, aspect * 4.2);
+    layout.slots = [
+      { x: -0.12, y: 1.85, rz: -0.06, rx: 0.04 },
+      { x: 0.16, y: 0.15, rz: 0.05, rx: 0.02 },
+      { x: -0.1, y: -1.55, rz: -0.03, rx: 0.05 }
+    ];
+    campfire.position.set(1.55, -2.85, 2.0);
+    campfire.scale.setScalar(1.05);
   }
 
-  photoState.width = layout.width;
-  refreshPhotoAspect();
+  refreshCardWidths();
 
   halo.position.x = layout.treeX;
   haloInner.position.x = layout.treeX;
@@ -1004,20 +1072,14 @@ function animate() {
   const eased = easeOutCubic(progress);
   const p = eased;
 
-  // 树：张开手掌时旋转变慢，并把主角礼物缓缓转到正对镜头的位置
-  const spin = THREE.MathUtils.lerp(0.42, 0.03, eased);
+  // 树：张开手掌时旋转变慢（礼物原地开盖，不再强行转正）
+  const spin = THREE.MathUtils.lerp(0.4, 0.02, eased);
   treeGroup.rotation.y += dt * spin;
-  if (eased > 0.02) {
-    const targetRot = Math.PI / 2 + 0.42 - HERO_ANGLE;
-    let diff = targetRot - treeGroup.rotation.y;
-    diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-    treeGroup.rotation.y += diff * (1 - Math.exp(-dt * 1.6)) * eased;
-  }
   treeGroup.position.x = layout.treeX;
 
-  // 树整体呼吸
+  // 树整体呼吸；树不占满画面，把空间让给群山与照片
   const breathe = 1 + Math.sin(time * 0.8) * 0.006;
-  treeGroup.scale.setScalar(breathe);
+  treeGroup.scale.setScalar(breathe * TREE_SCALE);
 
   // 小礼物跟着粒子一起起伏、自转
   for (let i = 0; i < orbitingGifts.length; i += 1) {
@@ -1026,20 +1088,22 @@ function animate() {
     g.rotation.y += dt * (0.14 + i * 0.03);
   }
 
-  heroGift.scale.setScalar(1 + p * 0.32);
+  // 每个照片礼盒各自开盖，错开一点点节奏
+  for (let i = 0; i < photoGifts.length; i += 1) {
+    const gift = photoGifts[i];
+    const delay = i * 0.1;
+    const local = clamp01(((p - delay) / Math.max(0.001, 1 - delay)) * 1.12);
+    gift.userData.lid.rotation.x = -easeOutCubic(local) * 2.05;
+    gift.scale.setScalar(1 + local * 0.3);
 
-  // 主角礼物开盖
-  const lid = heroGift.userData.lid;
-  const lidOpen = easeOutCubic(Math.min(1, p * 1.3));
-  lid.rotation.x = -lidOpen * 2.05;
-
-  // 盒口的光跟着礼物走
-  heroGift.getWorldPosition(heroWorld);
-  const giftTopY = heroWorld.y + heroGift.userData.height * 1.15;
-  giftSpark.position.set(heroWorld.x, giftTopY + p * 0.12, heroWorld.z + 0.02);
-  const sparkScale = 0.8 + p * 1.0;
-  giftSpark.scale.set(sparkScale, sparkScale, 1);
-  giftSpark.material.opacity = (0.45 + 0.35 * Math.sin(time * 3.2)) * (1 - p * 0.7) + 0.1;
+    gift.getWorldPosition(giftWorld[i]);
+    const spark = giftSparks[i];
+    const topY = giftWorld[i].y + gift.userData.height * 1.2;
+    spark.position.set(giftWorld[i].x, topY + local * 0.1, giftWorld[i].z + 0.02);
+    const ss = 0.55 + local * 0.6;
+    spark.scale.set(ss, ss, 1);
+    spark.material.opacity = (0.35 + 0.3 * Math.sin(time * 3.2 + i)) * (1 - local * 0.6) + 0.06;
+  }
 
   treeMaterial.uniforms.uTime.value = time;
   treeMaterial.uniforms.uDim.value = THREE.MathUtils.lerp(1, 0.34, eased);
@@ -1047,28 +1111,35 @@ function animate() {
   starSprite.material.opacity = 0.82 + 0.14 * Math.sin(time * 1.6);
   starSprite.scale.setScalar(1.05 + Math.sin(time * 1.2) * 0.045);
 
-  // 照片：从小礼盒里弹出来，再收回去
-  const pop = easeOutCubic(Math.min(1, p * 1.08));
+  // 照片：每个礼盒各弹一张，落到自己的位置
   photoPulse *= Math.exp(-dt * 5.5);
   const pulseScale = 1 - 0.05 * photoPulse;
-  const scaleFactor = THREE.MathUtils.lerp(0.06, 1, pop) * pulseScale;
-  const width = photoState.width * scaleFactor;
-  const height = width / photoState.aspect;
 
-  const startX = heroWorld.x;
-  const startY = giftTopY;
-  const startZ = heroWorld.z + 0.15;
+  for (let i = 0; i < CARD_COUNT; i += 1) {
+    const card = cards[i];
+    if (!card.mesh.visible) continue;
 
-  photoMesh.scale.set(width, height, 1);
-  photoMesh.position.x = THREE.MathUtils.lerp(startX, layout.photoX, pop);
-  photoMesh.position.y = THREE.MathUtils.lerp(startY, layout.photoY, pop) + Math.sin(pop * Math.PI) * 0.5;
-  photoMesh.position.z = THREE.MathUtils.lerp(startZ, 3.12, pop);
-  photoMesh.rotation.z = THREE.MathUtils.lerp(-0.16, 0, pop);
-  photoMesh.rotation.x = THREE.MathUtils.lerp(0.22, 0, pop);
+    const delay = i * 0.1;
+    const local = clamp01(((p - delay) / Math.max(0.001, 1 - delay)) * 1.1);
+    const pop = easeOutCubic(local);
+    const scale = THREE.MathUtils.lerp(0.05, 1, pop) * pulseScale;
+    const cw = layout.cardWidth * scale;
+    const ch = cw / card.aspect;
 
-  photoUniforms.uProgress.value = clamp01(p * 1.08);
-  photoUniforms.uOpacity.value = smoothstep(0.02, 0.35, p);
-  photoUniforms.uTime.value = time;
+    const slot = layout.slots[i];
+    card.mesh.scale.set(cw, ch, 1);
+    card.mesh.position.x = THREE.MathUtils.lerp(giftWorld[i].x, slot.x, pop);
+    card.mesh.position.y =
+      THREE.MathUtils.lerp(giftWorld[i].y + photoGifts[i].userData.height, slot.y, pop) +
+      Math.sin(pop * Math.PI) * 0.4;
+    card.mesh.position.z = THREE.MathUtils.lerp(giftWorld[i].z + 0.3, 3.02 + i * 0.04, pop);
+    card.mesh.rotation.z = THREE.MathUtils.lerp(-0.2, slot.rz, pop);
+    card.mesh.rotation.x = THREE.MathUtils.lerp(0.26, slot.rx, pop);
+
+    card.uniforms.uProgress.value = clamp01(local * 1.08);
+    card.uniforms.uOpacity.value = smoothstep(0.02, 0.3, local);
+    card.uniforms.uTime.value = time;
+  }
 
   // 篝火：火苗抖动、火星上升、光照闪烁
   for (let i = 0; i < flames.length; i += 1) {
@@ -1094,7 +1165,7 @@ function animate() {
   emberGeo.attributes.position.needsUpdate = true;
 
   // 相机轻微推近
-  camera.position.z = THREE.MathUtils.lerp(13.4, 12.95, eased);
+  camera.position.z = THREE.MathUtils.lerp(14.3, 13.75, eased);
   camera.position.x = Math.sin(time * 0.28) * 0.16;
   camera.position.y = 1.1 + Math.sin(time * 0.36) * 0.06;
   camera.lookAt(layout.landscape ? 0.2 : 0, THREE.MathUtils.lerp(0.2, 0.72, eased), 0);
@@ -1114,6 +1185,10 @@ function animate() {
 }
 
 animate();
+
+
+
+
 
 
 
