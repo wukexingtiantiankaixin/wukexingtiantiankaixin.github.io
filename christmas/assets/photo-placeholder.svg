@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="900" viewBox="0 0 1200 900">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#132a4a"/>
+      <stop offset="55%" stop-color="#0b1526"/>
+      <stop offset="100%" stop-color="#1a1030"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="42%" r="55%">
+      <stop offset="0%" stop-color="#ffcf8a" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#ffcf8a" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1200" height="900" fill="url(#bg)"/>
+  <rect width="1200" height="900" fill="url(#glow)"/>
+  <g fill="none" stroke="#ffd9a0" stroke-opacity="0.55" stroke-width="4">
+    <rect x="60" y="60" width="1080" height="780" rx="28"/>
+  </g>
+  <g fill="#ffe7c2" font-family="PingFang SC, Microsoft YaHei, sans-serif" text-anchor="middle">
+    <text x="600" y="418" font-size="76" letter-spacing="10">MERRY CHRISTMAS</text>
+    <text x="600" y="500" font-size="34" fill="#cfe0ff" fill-opacity="0.72" letter-spacing="4">把你们的照片放到 assets/photo.jpg</text>
+    <text x="600" y="556" font-size="26" fill="#9fb4d8" fill-opacity="0.6" letter-spacing="2">建议比例 4:3 或 1:1，边长 1200px 以上</text>
+  </g>
+</svg>
